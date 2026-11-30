@@ -347,6 +347,25 @@ For coding agents editing content: change only what the task needs instead
 of rewriting whole files, and run `wunderweb format` (and `wunderweb lint`)
 afterwards, so the files stay editable in the hosted editor.
 
+## Agent skills
+
+`skills/` holds two skills for coding agents (Claude Code, Codex, Cursor
+and others):
+
+- `wunderweb-site`: build or change a site with the CLI alone. It covers
+  setup (Astro by default), the content-first ladder, content, theme,
+  blocks and production.
+- `wunderweb-hosted`: what the hosted visual editor adds and how a site
+  connects to it. It covers the preview build, deployments, and working
+  next to open changesets.
+
+Install them into a site's repository:
+
+```sh
+npx skills add wunderwerkio/wunderweb                          # both
+npx skills add wunderwerkio/wunderweb --skill wunderweb-site   # only one
+```
+
 ## Examples
 
 `examples/astro` is the `init --astro` starter (de / en, with consent): the
