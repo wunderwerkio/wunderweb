@@ -8,8 +8,9 @@
 //         update, then - on allowed hosts only - the Google tags (Advanced
 //         Consent Mode: they always load, consent decides what they store).
 //         With `load: idle` (default) gtag.js is added after the load event
-//         when the browser is idle; every command queues in the data layer
-//         until then. `eager` adds it at once.
+//         and the page's first paint, when the browser is idle (a hidden
+//         page: at once after load); every command queues in the data
+//         layer until then. `eager` adds it at once.
 //   body  `(${mountConsent})()`  after the banner and the settings dialog:
 //         shows the banner when there is no valid choice, runs banner,
 //         dialog and gates, stores the choice and applies every change.
@@ -82,8 +83,9 @@ export function consentHead(c) {
 		}
 	}
 
-	// Runs fn off the critical path: after the load event, when the main
-	// thread is idle (at the latest 2 s later); at once with `load: eager`.
+	// Runs fn off the critical path: after the load event and the page's
+	// first paint, when the main thread is idle (at the latest 2 s later);
+	// at once with `load: eager`.
 	const later = (fn) => {
 		if (c.load === "eager") {
 			fn();
@@ -96,10 +98,47 @@ export function consentHead(c) {
 				setTimeout(fn, 1);
 			}
 		};
+		// Then after the first paint: a Paint Timing entry ("first-paint" or
+		// "first-contentful-paint"), which the browser reports once the frame
+		// is presented. No wait when it is there already (the usual case), in
+		// a hidden or prerendered page (it paints only when shown; the page
+		// view must not wait for that), or without the API; the wait ends
+		// when the page turns hidden, and 3 s after load (stalled first
+		// frames in headless Chrome come up to about 2 s after load; ADR 0005).
+		const painted = () => {
+			// Whichever comes first; the others do nothing. Observer, listener
+			// and timer stay: after the first, each later call is a counter
+			// increment (the observer sees at most the two paint entries), and
+			// removing them would cost about 100 bytes on every page.
+			let n = 0;
+			const go = () => {
+				if (!n++) {
+					// A hidden page skips the idle step: browsers may give it
+					// idle periods rarely, and hidden is often the last state a
+					// page reaches before it goes (ADR 0005).
+					if (document.hidden) {
+						fn();
+					} else {
+						idle();
+					}
+				}
+			};
+			if (
+				document.hidden ||
+				!w.PerformanceObserver?.supportedEntryTypes?.includes("paint") ||
+				performance.getEntriesByType("paint").length
+			) {
+				go();
+				return;
+			}
+			new PerformanceObserver(go).observe({ type: "paint" });
+			document.addEventListener("visibilitychange", go);
+			setTimeout(go, 3000);
+		};
 		if (document.readyState === "complete") {
-			idle();
+			painted();
 		} else {
-			w.addEventListener("load", idle, { once: true });
+			w.addEventListener("load", painted, { once: true });
 		}
 	};
 

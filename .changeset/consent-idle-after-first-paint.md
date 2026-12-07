@@ -1,0 +1,6 @@
+---
+"@wunderweb/react": patch
+"@wunderweb/core": patch
+---
+
+`consent.load: idle` (the default) adds `gtag.js` and `fbevents.js` after the page's first paint too, not only after its load event (ADR 0005, amendment 2026-12-07). The head script waits for a Paint Timing entry (`first-paint` / `first-contentful-paint`); a page that has painted already and a browser without Paint Timing do not wait. A hidden or prerendered page, or one that turns hidden while waiting, gets the scripts at once, without the idle step. The wait ends at most 3 s after the load event. A page that paints before `load` (the usual case) keeps its timing. For a page whose first paint comes late, a visitor who leaves before the scripts load (at worst 3 s after `load` plus the idle step, at most 5 s instead of 2 s) sends no `page_view`; sites that cannot accept that set `load: eager`. Why: PageSpeed Insights' headless Chrome can show the first frame 1–2 s after `load`, and a tag that finished before it counted against the simulated LCP (thenks.com: score 82, LCP 4.4 s). In a local reproduction the tag no longer starts before the late paint (0 of 8 runs, before 4 of 8). The effect on the PSI score is expected from Lighthouse's model but not measured. `eager` is unchanged. The inline head script grows by 319 bytes (minified).

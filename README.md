@@ -274,7 +274,7 @@ consent:
   version: 1                     # raise to ask every visitor again
   privacy: "page:privacy"
   hosts: [example.com, www.example.com]   # tags never load elsewhere (previews, localhost)
-  load: idle                     # default: vendor scripts after the page; eager: at once
+  load: idle                     # default: vendor scripts after the page and its first paint; eager: at once
   categories:
     statistics: [analytics_storage]
     marketing: [ad_storage, ad_user_data, ad_personalization]
@@ -312,10 +312,13 @@ both render nothing in the editor's frame.)
   `grant(category)`, `open()`, `onChange(fn)`) and the `wc-consent` event
   on `document`; `gtag` is always defined.
 - Vendor scripts stay off the critical path: `gtag.js` (and `fbevents.js`
-  after a Marketing grant) are added after the page's load event when the
-  browser is idle; the Consent Mode commands, `config` and site events
-  queue until then. `load: eager` adds them at once. The inline script is
-  minified from `packages/react/src/consent-script.js` into the generated
+  after a Marketing grant) are added after the page's load event and its
+  first paint, when the browser is idle. The wait for the paint ends at
+  most 3 s after the load event; a hidden or prerendered page gets them
+  right after the load event. The Consent Mode commands, `config` and site
+  events queue until then. A visitor who leaves before that sends no
+  `page_view` (ADR 0005); `load: eager` adds the scripts at once. The inline script is minified from
+  `packages/react/src/consent-script.js` into the generated
   `consent-script.min.ts` (`node scripts/consent-script.mjs` in the react
   package; build and typecheck keep it current).
 - Browser tests: `WUNDERWEB_CONSENT_HOSTS=localhost` lets tags load on

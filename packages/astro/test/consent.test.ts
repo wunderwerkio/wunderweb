@@ -226,7 +226,7 @@ const settings = (page: Page) =>
 	page.getByRole("dialog", { name: "Cookie-Einstellungen" });
 
 const E2E_TIMEOUT = 60000;
-/** Vendor scripts come after the load event and an idle callback (up to 2 s). */
+/** Vendor scripts come after the load event, the first paint and an idle callback (up to 2 s). */
 const VENDOR_LOAD = { timeout: 10000 };
 
 describe.skipIf(!CHROME)("consent in the browser", () => {
