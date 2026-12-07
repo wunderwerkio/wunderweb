@@ -1,7 +1,9 @@
 # 0005: Consent
 
 Status: accepted (2026-10-13); amended 2026-10-16 ([Amendment: vendor
-scripts after the page](#amendment-2026-10-16-vendor-scripts-after-the-page)).
+scripts after the page](#amendment-2026-10-16-vendor-scripts-after-the-page))
+and 2026-12-07 ([Amendment: idle also waits for the first
+paint](#amendment-2026-12-07-idle-also-waits-for-the-first-paint)).
 Extends [ADR 0002](./0002-schema-contract.md)
 (an additive Url scheme) and [ADR 0004](./0004-astro-adapter.md) (two
 components).
@@ -168,7 +170,9 @@ page's HTML (about 9.5 KB raw).
 
 - Hits leave a little later (after load and idle): a visitor who leaves
   before the page finished loading sends no `page_view` any more. Sites
-  that need the tag at once set `load: eager`.
+  that need the tag at once set `load: eager`. (Since 2026-12-07 `idle`
+  also waits for the first paint, which can widen this window: see the
+  [amendment](#amendment-2026-12-07-idle-also-waits-for-the-first-paint).)
 - Site code keeps calling `gtag(…)` and `fbq(…)` at any time; nothing
   depends on the vendor scripts being present.
 - Tests: core checks the default, `eager` and that lint rejects other
@@ -210,3 +214,103 @@ that leads to "accept all".
 - Lint rejects an unknown `style.reject` variant; core tests the default
   and the override, the Astro browser test the new tab order (privacy,
   settings, only necessary, accept all).
+
+## Amendment (2026-12-07): idle also waits for the first paint
+
+### Context
+
+`load: idle` added `gtag.js` after the window's `load` event, in a
+`requestIdleCallback` with a 2 s timeout. That keeps the tag behind what
+the visitor sees only when the first frame comes before `load`, as it
+does in real browsers. PageSpeed Insights' headless Chrome sometimes
+shows the first frame 1–2 s after `load`, with an idle main thread (a
+frame scheduling stall, GoogleChrome/lighthouse#17148). The idle callback
+then fires inside that gap and the 198 KB tag downloads before the first
+paint. Lighthouse simulates every request that ended before the observed
+LCP, so the tag counts against the LCP. In the thenks.com run of THX-432:
+`load` at 614 ms, `gtag.js` requested at 1428 ms and done at 1458 ms,
+first paint at 2437 ms; mobile score 82, LCP 4.4 s. Two later PSI runs
+where the tag ended after the paint gave 96 and 98 (LCP 2.26–2.29 s).
+
+### Decisions
+
+- **`idle` means after `load`, after the first paint, then idle.** After
+  `load`, the head script waits for a Paint Timing entry (`first-paint` or
+  `first-contentful-paint`, `PerformanceObserver` type `paint`) before the
+  idle step. Both callers of `__wcConsent.later` (`gtag.js`, `fbevents.js`)
+  get this; `eager` is unchanged.
+- **Paint Timing, not `requestAnimationFrame`.** A paint entry is
+  queued only once the frame was presented (Paint Timing, "mark paint
+  timing": "wait until … the current frame has been presented to the
+  user"). An animation frame callback runs inside the rendering update,
+  before paint and presentation, so it promises nothing about what the
+  visitor sees. Paint entries are in Chrome 60, Firefox 84 and Safari 14.1
+  (`first-paint` only in Chrome); `PerformanceObserver.supportedEntryTypes`
+  tells whether the browser has them.
+- **No wait where it cannot help.** There is no wait in three cases: a
+  paint entry is in the timeline already (the usual case for visitors:
+  the frame came before `load`); the page is hidden or prerendered (it
+  paints only when shown); or the browser has no Paint Timing (as
+  before). The wait ends when the page turns hidden, and 3 s after `load`
+  at the latest. In nine stalled PSI runs (thenks.com, sonnenseite.pro,
+  Wikipedia) the first paint came 0.9–1.8 s after `load`. In #17148, all
+  but one of 145 stalled PSI runs had their first paint by 2.75 s after
+  navigation. So 3 s covers the stall and still bounds the wait where no
+  paint is ever reported.
+- **A hidden page adds the tag at once, without the idle step.** This
+  applies to a page that is hidden at `load` and to one that turns hidden
+  while it waits for the paint. The idle step exists to keep the tag off
+  a visible page's rendering; a hidden page has nothing to render. Its
+  idle periods are not dependable:
+  - The `requestIdleCallback` spec lets the browser throttle them for a
+    page that is not visible ("only triggering an idle period every 10
+    seconds"). Only the 2 s timeout bounds the wait, and timers in hidden
+    pages are throttled too.
+  - Chrome's Page Lifecycle guidance treats the change to hidden as
+    "often the last state change that's reliably observable": a frozen
+    page runs no timers, and a discarded or terminated page runs nothing
+    ("send any unsent analytics data" then).
+
+  Adding the script in the `visibilitychange` handler starts its download
+  at once. Whether it finishes and sends `page_view` before the page goes
+  is still up to the browser. The branch costs 22 bytes (minified).
+- **Observer, listener and timer are not cleaned up.** After the first
+  signal, the others only increment a counter; the observer sees at most
+  the two paint entries of a page. Disconnecting, removing and clearing
+  them would add about 93 bytes (minified) to the script on every page.
+
+### Consequences
+
+- **The tag is always added, but the page view is not guaranteed.** It is
+  added after the paint, after 3 s, when the page turns hidden, or at
+  `load` in a hidden page. For a page whose first paint comes after
+  `load`, the time in which a quick leave loses the `page_view` is
+  longer than before:
+  - worst case 3 s after `load` plus the idle step, which `idle` caps at
+    2 s: up to 5 s after `load`, before up to 2 s;
+  - a visitor who leaves in that time hides the page, which adds the tag
+    at once, but it may not download or send.
+
+  A page that painted before `load` (the usual case) has the same timing
+  as before. Sites that cannot accept this set `load: eager`.
+- **Measured on the local Lighthouse harness** (thenks.com, n=6 per side
+  normal, n=8 per side in the stall reproduction of #17148):
+  - Normal loads: the tag started 2–10 ms after `load` (before 6–11 ms).
+    Score and LCP showed no measurable difference.
+  - Stall reproduction: the tag started 34–65 ms after the late first
+    paint in every stalled run; before, it started 5–6 ms before the
+    paint in 4 of 8 runs. Score (82 both, medians) and LCP showed no
+    measurable difference: on this host the tag never finished before
+    the observed LCP, even before the change.
+  - In every run the tag still loaded and sent one `page_view`. A tab
+    opened in the background sent its `page_view` too.
+- **PSI score: expected, not measured.** The effect on PageSpeed Insights
+  is expected from Lighthouse's model (only requests that ended before
+  the observed LCP are simulated) and from the ticket's run, where the
+  tag ended 1 s before the late paint. It needs a deployed build.
+- The inline head script grows by 319 bytes (minified).
+- Tests: the react test runs the head script with a stubbed Paint Timing
+  in jsdom: paint already there, paint later, the Pixel waiting for the
+  same paint, a hidden page and a page turning hidden (both with an idle
+  callback that never comes), a visible page keeping the idle step, no
+  API, the fallback.

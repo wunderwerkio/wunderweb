@@ -25,8 +25,9 @@ export const GOOGLE_SIGNALS = [
 
 /**
  * When the vendor scripts (gtag.js, fbevents.js) are added to the page:
- * `idle` after the page's load event, when the main thread is idle (they
- * stay off the critical path; commands queue until then), `eager` at once.
+ * `idle` after the page's load event and its first paint, when the main
+ * thread is idle (they stay off the critical path; commands queue until
+ * then), `eager` at once.
  */
 export const LOAD_STRATEGIES = ["idle", "eager"] as const;
 export type LoadStrategy = (typeof LOAD_STRATEGIES)[number];
@@ -82,7 +83,7 @@ export interface ConsentConfig {
 	hosts: string[];
 	/**
 	 * When the vendor scripts are added: `idle` (default) after the load
-	 * event when the browser is idle, `eager` at once.
+	 * event and the first paint when the browser is idle, `eager` at once.
 	 */
 	load?: LoadStrategy;
 	/** Category id → the Google consent signals it grants. */
