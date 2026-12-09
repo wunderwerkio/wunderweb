@@ -1,5 +1,12 @@
 # @wunderwerkio/wundercms-cli
 
+## 0.5.2
+
+### Patch Changes
+
+- Updated dependencies [cce0080]
+  - @wunderweb/core@0.5.2
+
 ## 0.5.1
 
 ### Patch Changes
